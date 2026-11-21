@@ -1,0 +1,44 @@
+// !$*UTF8*$!
+{ archiveVersion = 1; classes = {}; objectVersion = 60; objects = {
+000000000000000000000073 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TrackDragDrop.swift"; sourceTree = "<group>"; };
+000000000000000000000173 = { isa = PBXBuildFile; fileRef = 000000000000000000000073; };
+000000000000000000000072 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MiniPlayer.swift"; sourceTree = "<group>"; };
+000000000000000000000172 = { isa = PBXBuildFile; fileRef = 000000000000000000000072; };
+000000000000000000000071 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TrackTableCells.swift"; sourceTree = "<group>"; };
+000000000000000000000171 = { isa = PBXBuildFile; fileRef = 000000000000000000000071; };
+000000000000000000000070 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TrackTableCoordinator.swift"; sourceTree = "<group>"; };
+000000000000000000000170 = { isa = PBXBuildFile; fileRef = 000000000000000000000070; };
+000000000000000000000020 = { isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
+000000000000000000000021 = { isa = PBXBuildFile; fileRef = 000000000000000000000020; };
+000000000000000000000022 = { isa = PBXGroup; path = Resources; sourceTree = "<group>"; children = (000000000000000000000020,); };
+000000000000000000000064 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppModel.swift"; sourceTree = "<group>"; };
+0000000000000000000000C8 = { isa = PBXBuildFile; fileRef = 000000000000000000000064; };
+000000000000000000000065 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MusicApp.swift"; sourceTree = "<group>"; };
+0000000000000000000000C9 = { isa = PBXBuildFile; fileRef = 000000000000000000000065; };
+000000000000000000000066 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ContentView.swift"; sourceTree = "<group>"; };
+0000000000000000000000CA = { isa = PBXBuildFile; fileRef = 000000000000000000000066; };
+000000000000000000000067 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Editors.swift"; sourceTree = "<group>"; };
+0000000000000000000000CB = { isa = PBXBuildFile; fileRef = 000000000000000000000067; };
+000000000000000000000068 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TrackTable.swift"; sourceTree = "<group>"; };
+0000000000000000000000CC = { isa = PBXBuildFile; fileRef = 000000000000000000000068; };
+000000000000000000000069 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlayerTheme.swift"; sourceTree = "<group>"; };
+0000000000000000000000CD = { isa = PBXBuildFile; fileRef = 000000000000000000000069; };
+000000000000000000000003 = { isa = PBXGroup; path = Sources/MusicApp; sourceTree = "<group>"; children = (000000000000000000000073,000000000000000000000070,000000000000000000000071,000000000000000000000072,000000000000000000000064,000000000000000000000065,000000000000000000000066,000000000000000000000067,000000000000000000000068,000000000000000000000069,); };
+000000000000000000000005 = { isa = PBXFileReference; explicitFileType = wrapper.application; path = Music.app; sourceTree = BUILT_PRODUCTS_DIR; };
+000000000000000000000004 = { isa = PBXGroup; name = Products; sourceTree = "<group>"; children = (000000000000000000000005,); };
+000000000000000000000002 = { isa = PBXGroup; sourceTree = "<group>"; children = (000000000000000000000003,000000000000000000000022,000000000000000000000004,); };
+000000000000000000000009 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (000000000000000000000173,000000000000000000000170,000000000000000000000171,000000000000000000000172,0000000000000000000000C8,0000000000000000000000C9,0000000000000000000000CA,0000000000000000000000CB,0000000000000000000000CC,0000000000000000000000CD,); runOnlyForDeploymentPostprocessing = 0; };
+00000000000000000000012C = { isa = PBXBuildFile; productRef = 00000000000000000000000D; };
+00000000000000000000000A = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (00000000000000000000012C,); runOnlyForDeploymentPostprocessing = 0; };
+00000000000000000000000B = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (000000000000000000000021,); runOnlyForDeploymentPostprocessing = 0; };
+00000000000000000000000C = { isa = XCLocalSwiftPackageReference; relativePath = .; };
+00000000000000000000000D = { isa = XCSwiftPackageProductDependency; package = 00000000000000000000000C; productName = MusicCore; };
+000000000000000000000006 = { isa = PBXNativeTarget; buildConfigurationList = 000000000000000000000007; buildPhases = (000000000000000000000009,00000000000000000000000A,00000000000000000000000B,); buildRules = (); dependencies = (); name = Music; packageProductDependencies = (00000000000000000000000D,); productName = Music; productReference = 000000000000000000000005; productType = "com.apple.product-type.application"; };
+000000000000000000000190 = { isa = XCBuildConfiguration; name = Debug; buildSettings = { SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 15.0; SWIFT_VERSION = 5.0; CLANG_ENABLE_MODULES = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; };
+000000000000000000000191 = { isa = XCBuildConfiguration; name = Release; buildSettings = { SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 15.0; SWIFT_VERSION = 5.0; CLANG_ENABLE_MODULES = YES; SWIFT_OPTIMIZATION_LEVEL = "-O"; }; };
+000000000000000000000192 = { isa = XCBuildConfiguration; name = Debug; buildSettings = { PRODUCT_NAME = Music; PRODUCT_BUNDLE_IDENTIFIER = app.cadence.player; INFOPLIST_FILE = Resources/Info.plist; CODE_SIGN_ENTITLEMENTS = Resources/Music.entitlements; CODE_SIGN_STYLE = Automatic; COMBINE_HIDPI_IMAGES = YES; ENABLE_APP_SANDBOX = YES; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks"; }; };
+000000000000000000000193 = { isa = XCBuildConfiguration; name = Release; buildSettings = { PRODUCT_NAME = Music; PRODUCT_BUNDLE_IDENTIFIER = app.cadence.player; INFOPLIST_FILE = Resources/Info.plist; CODE_SIGN_ENTITLEMENTS = Resources/Music.entitlements; CODE_SIGN_STYLE = Automatic; COMBINE_HIDPI_IMAGES = YES; ENABLE_APP_SANDBOX = YES; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks"; }; };
+000000000000000000000008 = { isa = XCConfigurationList; buildConfigurations = (000000000000000000000190,000000000000000000000191,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+000000000000000000000007 = { isa = XCConfigurationList; buildConfigurations = (000000000000000000000192,000000000000000000000193,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+000000000000000000000001 = { isa = PBXProject; attributes = { LastUpgradeCheck = 2630; }; buildConfigurationList = 000000000000000000000008; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en,Base); mainGroup = 000000000000000000000002; packageReferences = (00000000000000000000000C,); productRefGroup = 000000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (000000000000000000000006,); };
+}; rootObject = 000000000000000000000001; }
