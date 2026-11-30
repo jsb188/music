@@ -1,3 +1,4 @@
+import CoreServices
 import Foundation
 import MediaPlayer
 
@@ -11,12 +12,24 @@ protocol SystemMediaPublishing: AnyObject {
 /// Owns remote command registrations and the OS Now Playing session. Neither
 /// audio decoding nor the scheduling model needs to depend on MediaPlayer.
 @MainActor
-final class SystemMediaSession: SystemMediaPublishing {
+final class SystemMediaSession: NSObject, SystemMediaPublishing {
+    // Shh sends Cdnc/Intr with a UUID and a Boolean 'hold' parameter.
+    nonisolated private static let interruptionSuite: AEEventClass = 0x43646E63
+    nonisolated private static let interruptionCommand: AEEventID = 0x496E7472
+    private static let holdKeyword: AEKeyword = 0x686F6C64
     private var targets: [(MPRemoteCommand, Any)] = []
+    private weak var controller: PlaybackController?
 
-    deinit { for (command, target) in targets { command.removeTarget(target) } }
+    deinit {
+        for (command, target) in targets { command.removeTarget(target) }
+        NSAppleEventManager.shared().removeEventHandler(forEventClass: Self.interruptionSuite,
+                                                       andEventID: Self.interruptionCommand)
+    }
 
     func connect(to controller: PlaybackController) {
+        self.controller = controller
+        NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleInterruption(_:reply:)),
+                                                    forEventClass: Self.interruptionSuite, andEventID: Self.interruptionCommand)
         for (command, target) in targets { command.removeTarget(target) }
         targets.removeAll()
         let center = MPRemoteCommandCenter.shared()
@@ -42,6 +55,19 @@ final class SystemMediaSession: SystemMediaPublishing {
         }
         targets.append((center.changePlaybackPositionCommand, seekTarget))
         // Volume and mute remain system controls.
+    }
+
+    @objc private func handleInterruption(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+        guard let token = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
+              let id = UUID(uuidString: token),
+              let hold = event.paramDescriptor(forKeyword: Self.holdKeyword),
+              hold.descriptorType == typeBoolean else {
+            reply.setParam(NSAppleEventDescriptor(int32: Int32(errAEWrongDataType)), forKeyword: keyErrorNumber)
+            return
+        }
+        if controller?.setPlaybackInterrupted(hold.booleanValue, id: id) == false {
+            reply.setParam(NSAppleEventDescriptor(int32: Int32(errAEEventFailed)), forKeyword: keyErrorNumber)
+        }
     }
 
     func publish(track: Track?, duration: Double, elapsed: Double, isPlaying: Bool) {

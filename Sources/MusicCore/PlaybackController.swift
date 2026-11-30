@@ -114,6 +114,7 @@ public final class PlaybackController: ObservableObject {
     private var configurationTask: Task<Void, Never>?
     private var audibleSerial = -1
     private var shuttingDown = false
+    private var interruption: UUID?
 
     public convenience init(defaults: UserDefaults = .standard) {
         self.init(defaults: defaults, reader: PCMReader(), output: EngineAudioOutput(), media: SystemMediaSession())
@@ -199,6 +200,7 @@ public final class PlaybackController: ObservableObject {
     }
 
     public func togglePlayPause() {
+        interruption = nil
         guard currentTrack != nil else {
             if !queue.isEmpty { currentIndex = 0; restart(at: 0, resume: true) }
             return
@@ -225,6 +227,26 @@ public final class PlaybackController: ObservableObject {
 
     public func pause() { if isPlaying { togglePlayPause() } }
     public func resume() { if !isPlaying { togglePlayPause() } }
+
+    /// Resume only playback paused by this interruption. Device recovery and
+    /// queue edits can rebuild the paused output without ending the hold.
+    @discardableResult
+    func setPlaybackInterrupted(_ interrupted: Bool, id: UUID) -> Bool {
+        guard !shuttingDown else { return true }
+        if interrupted {
+            guard isPlaying else { return true }
+            pause()
+            interruption = id
+        } else if interruption == id {
+            resume()
+            if !isPlaying {
+                interruption = id
+                return false
+            }
+        }
+        return true
+    }
+
     public func next() {
         guard !queue.isEmpty else { return }
         if currentIndex + 1 < queue.count { currentIndex += 1 }
@@ -243,6 +265,7 @@ public final class PlaybackController: ObservableObject {
         restart(at: min(max(0, seconds), max(0, duration - 0.001)), resume: isPlaying)
     }
     public func stop() {
+        interruption = nil
         finishListeningTime()
         schedule.stop()
         fillTask?.cancel(); fillTask = nil
@@ -381,6 +404,7 @@ public final class PlaybackController: ObservableObject {
         fillTask?.cancel(); fillTask = nil
         output.stop(); clock = nil
         guard queue.indices.contains(currentIndex) else { isPlaying = false; return }
+        if resume || currentTrack?.id != queue[currentIndex].id { interruption = nil }
         currentTrack = queue[currentIndex]
         duration = currentTrack?.duration ?? 0
         elapsed = position
@@ -435,6 +459,7 @@ public final class PlaybackController: ObservableObject {
                 catch { self.outputFailed(error); return }
             }
             if self.schedule.generation == token, self.schedule.exhausted, self.schedule.pendingBuffers == 0 {
+                self.interruption = nil
                 self.finishListeningTime()
                 self.isPlaying = false; self.clock = nil; self.publishNowPlaying()
             }
@@ -465,6 +490,7 @@ public final class PlaybackController: ObservableObject {
         updateClock(completedPlayback: true)
         schedule.completed(generation: token, sample: sample)
         if schedule.exhausted && schedule.pendingBuffers == 0 {
+            interruption = nil
             finishListeningTime()
             elapsed = duration; isPlaying = false; output.pause(); output.pauseEngine(); clock = nil
             publishNowPlaying()

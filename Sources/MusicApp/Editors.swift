@@ -4,16 +4,98 @@ import Combine
 import UniformTypeIdentifiers
 import MusicCore
 
+private struct TagSelection {
+    private let pageSize = 20
+    var activeID: String?
+    var page = 0
+
+    func lastPage(in tags: [Tag]) -> Int {
+        max(0, tags.count - 1) / pageSize
+    }
+
+    func visibleTags(in tags: [Tag]) -> ArraySlice<Tag> {
+        tags.dropFirst(min(page, lastPage(in: tags)) * pageSize).prefix(pageSize)
+    }
+
+    mutating func navigate(_ step: Int, in tags: [Tag]) {
+        guard !tags.isEmpty else { return }
+        let start = min(page, lastPage(in: tags)) * pageSize
+        let current = tags.firstIndex { $0.id == activeID }
+        let index = current.map { min(max(0, $0 + step), tags.count - 1) }
+            ?? (step > 0 ? start : min(start + pageSize, tags.count) - 1)
+        activeID = tags[index].id
+        page = index / pageSize
+    }
+}
+
+private struct TagRows: View {
+    let tags: [Tag]
+    @Binding var selection: TagSelection
+    var trackCount: Int? = nil
+    let count: (Tag) -> Int
+    let toggle: (Tag) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(selection.visibleTags(in: tags)) { tag in
+                let count = self.count(tag)
+                let total = trackCount ?? 1
+                let checked = count > 0 && count == total
+                let action = trackCount == nil
+                    ? (checked ? "Remove playlist tag" : "Add playlist tag")
+                    : (checked ? "Remove from selected tracks" : "Add to untagged selected tracks")
+                Button {
+                    selection.activeID = tag.id
+                    toggle(tag)
+                } label: {
+                    HStack {
+                        Text("#\(tag.name)").lineLimit(1)
+                        Spacer()
+                        if count > 0 && !checked {
+                            Text("\(count)/\(total)").font(.caption)
+                        }
+                        Image(systemName: checked ? "checkmark.square.fill" : count > 0 ? "minus.square" : "square")
+                            .foregroundStyle(checked ? Color.accentColor : .secondary)
+                    }
+                    .padding(.horizontal, 6).frame(height: 22)
+                    .background(selection.activeID == tag.id ? Color.accentColor.opacity(0.2) : .clear,
+                                in: RoundedRectangle(cornerRadius: 4))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(action)
+                .accessibilityValue(trackCount == nil ? (checked ? "Checked" : "Unchecked") : "\(count) of \(total) selected tracks tagged")
+                .accessibilityHint(action)
+            }
+        }
+    }
+}
+
+private struct TagPageControls: View {
+    let tags: [Tag]
+    @Binding var selection: TagSelection
+
+    var body: some View {
+        let lastPage = selection.lastPage(in: tags)
+        let currentPage = min(selection.page, lastPage)
+        if lastPage > 0 {
+            Button { selection = TagSelection(page: currentPage - 1) } label: { Image(systemName: "chevron.left") }
+                .accessibilityLabel("Previous tags").disabled(currentPage == 0)
+            Text("\(currentPage + 1) / \(lastPage + 1)").monospacedDigit()
+            Button { selection = TagSelection(page: currentPage + 1) } label: { Image(systemName: "chevron.right") }
+                .accessibilityLabel("Next tags").disabled(currentPage == lastPage)
+        }
+    }
+}
+
 struct TagEditor: View {
     @ObservedObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var membership: [String: Int]?
-    @State private var activeID: String?
-    @State private var page = 0
+    @State private var selection = TagSelection()
     @State private var saving = false
     @State private var trackIDs: [String]
-    private let pageSize = 20
 
     init(model: AppModel) {
         self.model = model
@@ -27,64 +109,29 @@ struct TagEditor: View {
 
     var body: some View {
         let tags = filteredTags
-        let lastPage = max(0, tags.count - 1) / pageSize
-        let currentPage = min(page, lastPage)
         VStack(alignment: .leading, spacing: 10) {
             Text("Tag your music").font(.title2.bold())
             Text("\(trackIDs.count) selected tracks · tags stay in Music").foregroundStyle(.secondary)
             HStack {
                 TagNameField(text: $name, label: "Find or create a tag", focusRequest: 0,
-                             onSubmit: { submit(tags) }, onNavigate: { navigate($0, in: tags) })
+                             onSubmit: { submit(tags) }, onNavigate: { selection.navigate($0, in: tags) })
                 Button("Add", action: create).disabled(name.isEmpty || trackIDs.isEmpty || membership == nil || saving)
             }
-            VStack(spacing: 0) {
-                ForEach(tags.dropFirst(currentPage * pageSize).prefix(pageSize)) { tag in
-                    let count = membership?[tag.id] ?? 0
-                    let checked = count > 0 && count == trackIDs.count
-                    let action = checked ? "Remove from selected tracks" : "Add to untagged selected tracks"
-                    Button {
-                        activeID = tag.id
-                        toggle(tag)
-                    } label: {
-                        HStack {
-                            Text("#\(tag.name)").lineLimit(1)
-                            Spacer()
-                            if count > 0 && !checked {
-                                Text("\(count)/\(trackIDs.count)").font(.caption)
-                            }
-                            Image(systemName: checked ? "checkmark.square.fill" : count > 0 ? "minus.square" : "square")
-                                .foregroundStyle(checked ? Color.accentColor : .secondary)
-                        }
-                        .padding(.horizontal, 6).frame(height: 22)
-                        .background(activeID == tag.id ? Color.accentColor.opacity(0.2) : .clear,
-                                    in: RoundedRectangle(cornerRadius: 4))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(membership == nil || trackIDs.isEmpty || saving)
-                    .help(action)
-                    .accessibilityValue("\(count) of \(trackIDs.count) selected tracks tagged")
-                    .accessibilityHint(action)
-                }
-            }
+            TagRows(tags: tags, selection: $selection, trackCount: trackIDs.count,
+                    count: { membership?[$0.id] ?? 0 }, toggle: toggle)
+                .disabled(membership == nil || trackIDs.isEmpty || saving)
             HStack {
-                if lastPage > 0 {
-                    Button { page = currentPage - 1; activeID = nil } label: { Image(systemName: "chevron.left") }
-                        .accessibilityLabel("Previous tags").disabled(currentPage == 0)
-                    Text("\(currentPage + 1) / \(lastPage + 1)").monospacedDigit()
-                    Button { page = currentPage + 1; activeID = nil } label: { Image(systemName: "chevron.right") }
-                        .accessibilityLabel("Next tags").disabled(currentPage == lastPage)
-                }
+                TagPageControls(tags: tags, selection: $selection)
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
         .padding(20).frame(width: 440)
-        .onChange(of: name) { page = 0; activeID = nil }
-        .onKeyPress(.downArrow) { navigate(1, in: tags); return .handled }
-        .onKeyPress(.upArrow) { navigate(-1, in: tags); return .handled }
+        .onChange(of: name) { selection = TagSelection() }
+        .onKeyPress(.downArrow) { selection.navigate(1, in: tags); return .handled }
+        .onKeyPress(.upArrow) { selection.navigate(-1, in: tags); return .handled }
         .onKeyPress(.return) {
-            guard let tag = tags.first(where: { $0.id == activeID }) else { return .ignored }
+            guard let tag = tags.first(where: { $0.id == selection.activeID }) else { return .ignored }
             toggle(tag)
             return .handled
         }
@@ -94,18 +141,8 @@ struct TagEditor: View {
         }
     }
 
-    private func navigate(_ step: Int, in tags: [Tag]) {
-        guard !tags.isEmpty else { return }
-        let start = min(page, (tags.count - 1) / pageSize) * pageSize
-        let current = tags.firstIndex { $0.id == activeID }
-        let index = current.map { min(max(0, $0 + step), tags.count - 1) }
-            ?? (step > 0 ? start : min(start + pageSize, tags.count) - 1)
-        activeID = tags[index].id
-        page = index / pageSize
-    }
-
     private func submit(_ tags: [Tag]) {
-        if let tag = tags.first(where: { $0.id == activeID }) {
+        if let tag = tags.first(where: { $0.id == selection.activeID }) {
             toggle(tag)
         } else {
             create()
@@ -357,6 +394,8 @@ struct PlaylistCreator: View {
     @State private var readdedTagIDs = Set<String>()
     @State private var matchAll = false
     @State private var addSelection = false
+    @State private var filter = ""
+    @State private var selection = TagSelection()
     let existing: Playlist?
     init(model: AppModel, existing: Playlist? = nil) {
         self.model = model; self.existing = existing
@@ -365,29 +404,20 @@ struct PlaylistCreator: View {
         _matchAll = State(initialValue: existing?.matchAll ?? false)
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        let tags = filter.isEmpty ? model.tags : model.tags.filter { $0.name.localizedCaseInsensitiveContains(filter) }
+        VStack(alignment: .leading, spacing: 10) {
             Text(existing == nil ? "New playlist" : "Edit playlist").font(.title2.bold())
             TextField("Playlist name", text: $name)
             Text("Choose tags for a live playlist, or leave them empty to add tracks yourself.").font(.callout).foregroundStyle(.secondary)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(model.tags) { tag in
-                        Toggle("#\(tag.name)", isOn: Binding(get: { tagIDs.contains(tag.id) }, set: { selected in
-                            if selected {
-                                tagIDs.insert(tag.id)
-                                if existing?.tagIDs.contains(tag.id) == true { readdedTagIDs.insert(tag.id) }
-                            } else {
-                                tagIDs.remove(tag.id)
-                                readdedTagIDs.remove(tag.id)
-                            }
-                        }))
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            }.frame(maxHeight: 200)
+            TagNameField(text: $filter, label: "Find a tag", focusRequest: existing == nil ? nil : 0,
+                         onSubmit: { toggleActive(in: tags) }, onNavigate: { selection.navigate($0, in: tags) })
+            TagRows(tags: tags, selection: $selection,
+                    count: { tagIDs.contains($0.id) ? 1 : 0 }, toggle: toggle)
             Toggle("Match all selected tags", isOn: $matchAll).disabled(tagIDs.count < 2)
             if !model.selected.isEmpty { Toggle("Also add the \(model.selected.count) selected tracks", isOn: $addSelection) }
             Text("New matches append at the bottom. Choose Sort by tracks, then drag tracks to arrange them.").font(.caption).foregroundStyle(.secondary)
             HStack {
+                TagPageControls(tags: tags, selection: $selection)
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
                 Button(existing == nil ? "Create" : "Save") {
@@ -405,9 +435,30 @@ struct PlaylistCreator: View {
                         if !ids.isEmpty { try await store.addToPlaylist(id: playlist.id, trackIDs: ids) }
                     }
                     dismiss()
-                }.keyboardShortcut(.defaultAction).disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }.keyboardShortcut(selection.activeID == nil ? .defaultAction : nil).disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-        }.padding(24).frame(width: 430)
+        }.padding(20).frame(width: 440)
+        .onChange(of: filter) { selection = TagSelection() }
+        .onKeyPress(.downArrow) { selection.navigate(1, in: tags); return .handled }
+        .onKeyPress(.upArrow) { selection.navigate(-1, in: tags); return .handled }
+        .onKeyPress(.return) {
+            guard selection.activeID != nil else { return .ignored }
+            toggleActive(in: tags)
+            return .handled
+        }
+    }
+
+    private func toggleActive(in tags: [Tag]) {
+        if let tag = tags.first(where: { $0.id == selection.activeID }) { toggle(tag) }
+    }
+
+    private func toggle(_ tag: Tag) {
+        if tagIDs.remove(tag.id) != nil {
+            readdedTagIDs.remove(tag.id)
+        } else {
+            tagIDs.insert(tag.id)
+            if existing?.tagIDs.contains(tag.id) == true { readdedTagIDs.insert(tag.id) }
+        }
     }
 }
 

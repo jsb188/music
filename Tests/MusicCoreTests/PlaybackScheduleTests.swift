@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreServices
 import XCTest
 @testable import MusicCore
 
@@ -120,6 +121,60 @@ final class PlaybackScheduleTests: XCTestCase {
 @MainActor
 final class PlaybackControllerAdapterTests: XCTestCase {
     private func track(_ id: String) -> Track { Track(id: id, path: id, title: id, duration: 10) }
+
+    func testInterruptionEventPausesOutputAndResumesAtTheSamePosition() async throws {
+        let output = FakeAudioOutput()
+        let player = PlaybackController(defaults: MemoryDefaults(), reader: StubAudioDecoder(), output: output, media: RecordingMediaSession())
+        let media = SystemMediaSession()
+        media.connect(to: player)
+        defer { withExtendedLifetime(media) { player.shutdown() } }
+        let hold = UUID()
+        func sendInterruption(_ interrupted: Bool, id: UUID) throws {
+            let event = NSAppleEventDescriptor(eventClass: 0x43646E63, eventID: 0x496E7472,
+                                              targetDescriptor: .currentProcess(), returnID: -1, transactionID: 0)
+            event.setParam(NSAppleEventDescriptor(string: id.uuidString), forKeyword: keyDirectObject)
+            event.setParam(NSAppleEventDescriptor(boolean: interrupted), forKeyword: 0x686F6C64)
+            let reply = try event.sendEvent(options: .waitForReply, timeout: 2)
+            XCTAssertEqual(reply.paramDescriptor(forKeyword: keyErrorNumber)?.int32Value ?? 0, 0)
+        }
+        player.play(tracks: [track("A"), track("B")])
+        try await eventually { output.isPlaying }
+        output.sampleTime = 240
+
+        try sendInterruption(true, id: hold)
+        try sendInterruption(true, id: hold)
+        try sendInterruption(false, id: UUID())
+        XCTAssertFalse(player.isPlaying)
+        XCTAssertFalse(output.isPlaying)
+        XCTAssertEqual(player.elapsed, 0.005, accuracy: 0.000001)
+
+        try sendInterruption(false, id: hold)
+        XCTAssertTrue(player.isPlaying)
+        XCTAssertTrue(output.isPlaying)
+        XCTAssertEqual(output.sampleTime, 240)
+        XCTAssertEqual(player.currentTrack?.id, "A")
+    }
+
+    func testInterruptionDoesNotResumeAManualPause() async throws {
+        let output = FakeAudioOutput()
+        let player = PlaybackController(defaults: MemoryDefaults(), reader: StubAudioDecoder(), output: output, media: RecordingMediaSession())
+        defer { player.shutdown() }
+        let hold = UUID()
+        player.play(tracks: [track("A")])
+        try await eventually { output.isPlaying }
+
+        player.pause()
+        player.setPlaybackInterrupted(true, id: hold)
+        player.setPlaybackInterrupted(false, id: hold)
+        XCTAssertFalse(output.isPlaying)
+
+        player.resume()
+        player.setPlaybackInterrupted(true, id: hold)
+        player.resume()
+        player.pause()
+        player.setPlaybackInterrupted(false, id: hold)
+        XCTAssertFalse(output.isPlaying)
+    }
 
     func testSongShuffleReturnsAfterAlbumSortAndSearchBothEnd() {
         let defaults = MemoryDefaults()
