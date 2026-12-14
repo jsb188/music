@@ -148,6 +148,17 @@ public actor LibraryStore {
         return try db.rows("SELECT COUNT(*) FROM \(from) WHERE \(sql)", sourceValues + values) { Int(sqlite3_column_int64($0, 0)) }.first ?? 0
     }
 
+    public func searchSummary(query: LibraryQuery) throws -> (count: Int, singleAlbum: Bool) {
+        guard query.isAlbumSearch else { return (try trackCount(query: query), false) }
+        let (from, sourceValues) = try source(query)
+        let (sql, values) = selection(query)
+        // Match album sorting across artists, including compilations.
+        let album = "COALESCE(NULLIF(TRIM(t.album, char(9,10,13,32)), ''), 'Unknown Album') COLLATE NOCASE"
+        return try db.rows("SELECT COUNT(*), COUNT(DISTINCT \(album)) FROM \(from) WHERE \(sql)", sourceValues + values) {
+            (Int(sqlite3_column_int64($0, 0)), sqlite3_column_int($0, 1) == 1)
+        }.first ?? (0, false)
+    }
+
     /// Check the current view's membership without fetching its IDs or metadata.
     public func containsTrack(id: String, query: LibraryQuery = .init()) throws -> Bool {
         let (from, sourceValues) = try source(query)

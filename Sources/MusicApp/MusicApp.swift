@@ -129,6 +129,7 @@ private struct PlaybackCommands: Commands {
             Button("Randomize: \(player.shuffleMode.buttonTitle)") {
                 player.shuffleMode = player.nextShuffleMode
             }.keyboardShortcut("r")
+            .disabled(!player.canSelectShuffleMode(.albums))
             Button("Play / Pause") { player.togglePlayPause() }.keyboardShortcut("p")
             Group {
                 Button("Next Track") { player.next() }.keyboardShortcut(.rightArrow, modifiers: .command)

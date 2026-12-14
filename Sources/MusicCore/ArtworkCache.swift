@@ -6,7 +6,7 @@ import AppKit
 public final class ArtworkCache {
     public static let shared = ArtworkCache()
     private let repository: ArtworkRepository
-    private var generation: UInt64 = 0
+    private(set) var generation: UInt64 = 0
 
     public init(memoryLimit: Int = 16 * 1024 * 1024, cacheDirectory: URL? = nil, diskLimit: Int = 128 * 1024 * 1024) {
         let directory = cacheDirectory ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("Cadence/Artwork", isDirectory: true)

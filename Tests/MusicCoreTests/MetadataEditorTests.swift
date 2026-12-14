@@ -67,6 +67,15 @@ final class MetadataEditorTests: XCTestCase {
         }
     }
 
+    func testSpacePaddedCM1SurvivesArtworkEdit() throws {
+        let legacy = v23Frame("CM1 ", Data([0]) + Data("Exact Audio Copy".utf8))
+        let initial = try v23Fixture(legacy)
+        var values = edit(initial.file)
+        values.artwork = Data([0xff, 0xd8, 0xff, 0xd9])
+        let tag = try ID3Editor.tag(legacy, version: 3, edit: values)
+        XCTAssertEqual(tag.slice(10..<(10 + legacy.count)), legacy)
+    }
+
     func testCM1CompatibilityStillRejectsUnsafeStructuresWithoutChangingSource() async throws {
         let payload = Data([0]) + Data("VBR".utf8)
         let valid = v23Frame("CM1\0", payload)
@@ -97,7 +106,7 @@ final class MetadataEditorTests: XCTestCase {
         }
         let source = URL(fileURLWithPath: path), before = try Data(contentsOf: source)
         let originalFrames = try v23Frames(source)
-        XCTAssertTrue(originalFrames.contains { $0.id == "CM1\0" })
+        XCTAssertTrue(originalFrames.contains { ["CM1\0", "CM1 "].contains($0.id) })
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
@@ -105,12 +114,14 @@ final class MetadataEditorTests: XCTestCase {
         try FileManager.default.copyItem(at: source, to: copy)
         let originalAudio = try audio(copy)
         let track = try await TrackMetadataReader.readTrack(at: copy, id: "real-cm1-copy")
-        var changes = MetadataChanges(); changes.title = track.title + " (edit test)"
+        let artwork = try await v22Artwork(.png)
+        var changes = MetadataChanges()
+        changes.artwork = artwork
         let result = await MetadataEditor.write(tracks: [track], changes: changes)
         XCTAssertTrue(result.failures.isEmpty, result.failures.map(\.message).joined(separator: "; "))
         XCTAssertEqual(result.successfulPaths, [copy.path])
         let updated = try await TrackMetadataReader.readTrack(at: copy, id: track.id)
-        XCTAssertEqual(updated.title, changes.title)
+        XCTAssertEqual(updated.title, track.title)
         XCTAssertEqual(updated.artist, track.artist)
         XCTAssertEqual(updated.album, track.album)
         XCTAssertEqual(updated.albumArtist, track.albumArtist)
@@ -118,7 +129,9 @@ final class MetadataEditorTests: XCTestCase {
         XCTAssertEqual(updated.trackTotal, track.trackTotal)
         XCTAssertEqual(updated.discNumber, track.discNumber)
         XCTAssertEqual(updated.discTotal, track.discTotal)
-        let editable = Set(["TIT2", "TPE1", "TALB", "TPE2", "TRCK", "TPOS"])
+        let frames = try v23Frames(copy)
+        XCTAssertEqual(frames.first { $0.id == "APIC" }?.raw.suffix(artwork.count), artwork)
+        let editable = Set(["TIT2", "TPE1", "TALB", "TPE2", "TRCK", "TPOS", "APIC"])
         XCTAssertEqual(try v23Frames(copy).filter { !editable.contains($0.id) }.map(\.raw),
                        originalFrames.filter { !editable.contains($0.id) }.map(\.raw))
         XCTAssertEqual(try audio(copy), originalAudio)

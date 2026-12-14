@@ -28,14 +28,15 @@ public final class PlaybackController: ObservableObject {
             reorderQueue()
         }
     }
-    @Published private var allowsSongShuffle = true
+    private enum ShuffleAvailability { case all, albumsOnly, disabled }
+    @Published private var shuffleAvailability: ShuffleAvailability = .all
     private var preferredShuffleMode: ShuffleMode
 
     public var shuffleMode: ShuffleMode {
         get { effectiveShuffleMode }
         set {
             guard canSelectShuffleMode(newValue), newValue != effectiveShuffleMode else { return }
-            if allowsSongShuffle {
+            if shuffleAvailability == .all {
                 preferredShuffleMode = newValue
                 defaults.set(newValue.rawValue, forKey: "cadence.playback.shuffle")
             }
@@ -45,21 +46,28 @@ public final class PlaybackController: ObservableObject {
 
     public var nextShuffleMode: ShuffleMode {
         switch shuffleMode {
-        case .off: allowsSongShuffle ? .tracks : .albums
+        case .off: canSelectShuffleMode(.tracks) ? .tracks : (canSelectShuffleMode(.albums) ? .albums : .off)
         case .tracks: .albums
         case .albums: .off
         }
     }
 
     public func canSelectShuffleMode(_ mode: ShuffleMode) -> Bool {
-        mode != .tracks || allowsSongShuffle
+        switch shuffleAvailability {
+        case .all: true
+        case .albumsOnly: mode != .tracks
+        case .disabled: mode == .off
+        }
     }
 
-    public func updateShuffleAvailability(for query: LibraryQuery) {
-        let allowsSongs = query.sort != .album && !query.isAlbumSearch
-        guard allowsSongs != allowsSongShuffle else { return }
-        allowsSongShuffle = allowsSongs
-        let mode = !allowsSongs && preferredShuffleMode == .tracks ? .albums : preferredShuffleMode
+    public func updateShuffleAvailability(for query: LibraryQuery, singleAlbum: Bool = false) {
+        let availability: ShuffleAvailability
+        if query.isAlbumSearch && singleAlbum { availability = .disabled }
+        else if query.sort == .album || query.isAlbumSearch { availability = .albumsOnly }
+        else { availability = .all }
+        guard availability != shuffleAvailability else { return }
+        shuffleAvailability = availability
+        let mode = canSelectShuffleMode(preferredShuffleMode) ? preferredShuffleMode : (availability == .disabled ? .off : .albums)
         if effectiveShuffleMode != mode { effectiveShuffleMode = mode }
     }
 
@@ -344,11 +352,13 @@ public final class PlaybackController: ObservableObject {
     public func updateTrack(_ track: Track) {
         for index in queue.indices where queue[index].id == track.id && queue[index] != track { queue[index] = track }
         for index in sourceQueue.indices where sourceQueue[index].id == track.id && sourceQueue[index] != track { sourceQueue[index] = track }
-        if currentTrack?.id == track.id, currentTrack != track {
+        guard currentTrack?.id == track.id else { return }
+        if currentTrack != track {
             currentTrack = track
             duration = track.duration
-            publishNowPlaying()
         }
+        // An artwork-only edit invalidates the cache without changing Track.
+        publishNowPlaying()
     }
 
     public func refreshOutputInformation() { outputInfo = output.information }

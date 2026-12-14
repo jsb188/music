@@ -173,11 +173,9 @@ enum ID3Editor {
             }
             guard cursor + headerSize <= data.count else { throw MetadataError.malformed }
             let bytes = data.slice(cursor..<(cursor + identifierSize))
-            // Older taggers wrote CM1 + NUL inside otherwise ordinary v2.3
-            // frame headers (seen with a VBR marker). Preserve this opaque
-            // frame verbatim; do not reinterpret it as v2.2 or stop parsing.
-            // Keep the exception specific and require unencoded, zero flags.
-            let legacyCM1 = version == 3 && bytes == Data([0x43, 0x4D, 0x31, 0])
+            // Older taggers pad CM1 with NUL or a space in v2.3 frame headers.
+            // Preserve the opaque frame only when both flag bytes are clear.
+            let legacyCM1 = version == 3 && (bytes == Data("CM1 ".utf8) || bytes == Data("CM1\0".utf8))
                 && data[cursor + 8] == 0 && data[cursor + 9] == 0
             guard legacyCM1 || bytes.allSatisfy({ (65...90).contains($0) || (48...57).contains($0) }),
                   let id = String(data: bytes, encoding: .ascii) else { throw MetadataError.malformed }

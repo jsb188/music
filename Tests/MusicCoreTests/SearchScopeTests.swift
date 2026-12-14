@@ -24,6 +24,9 @@ struct SearchScopeTests {
             (LibraryQuery(search: "a", searchScope: .album, sort: .album), alpha + beta)
         ]
         for (query, expected) in cases {
+            let summary = try await store.searchSummary(query: query)
+            #expect(summary.count == expected.count)
+            #expect(summary.singleAlbum == (expected == alpha))
             #expect(try await store.trackIDs(query: query) == expected)
             let order = try await store.trackOrderSnapshot(query: query)
             #expect(order.ids == expected)

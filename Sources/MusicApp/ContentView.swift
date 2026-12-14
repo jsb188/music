@@ -631,6 +631,7 @@ private struct RandomizeButton: View {
         }
         .fixedSize()
         .accessibilityLabel("Randomize: \(player.shuffleMode.buttonTitle)")
+        .disabled(!player.canSelectShuffleMode(.albums))
         .help("Randomize · ⌘R. Next: \(player.nextShuffleMode.buttonTitle).")
     }
 }

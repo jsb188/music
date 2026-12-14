@@ -248,18 +248,18 @@ struct TrackEditRequest: Identifiable {
             var resolvedMini = requestedMini
             if resolved.mostPlayedIDs != nil { resolved.mostPlayedIDs = ids }
             if resolvedMini.mostPlayedIDs != nil { resolvedMini.mostPlayedIDs = ids }
-            var newCount: Int?
+            var newCount: (count: Int, singleAlbum: Bool)?
             var newMiniCount: Int?
-            if resolved != requested { newCount = try await store.trackCount(query: resolved) }
+            if resolved != requested { newCount = try await store.searchSummary(query: resolved) }
             if resolvedMini != requestedMini || (resolvedMini.mostPlayedIDs != nil && miniPlayerCount == nil) {
-                if resolvedMini == resolved, let newCount { newMiniCount = newCount }
+                if resolvedMini == resolved, let newCount { newMiniCount = newCount.count }
                 else { newMiniCount = try await store.trackCount(query: resolvedMini) }
             }
             guard !Task.isCancelled, !scanning, libraryRevision == revision,
                   settings == listeningSettings else { return }
             if version == refreshVersion, requested == query, let newCount {
                 query = resolved
-                count = newCount
+                applySearchSummary(newCount)
             }
             // Browsing elsewhere in the full window must not leave a ranked
             // mini view stale, or navigate the full view back to Most played.
@@ -514,7 +514,7 @@ struct TrackEditRequest: Identifiable {
             }
             tags = newTags
             playlists = newPlaylists
-            count = counts.main
+            applySearchSummary(counts.main)
             revision += 1
             if selected.count == 1, let id = selected.first?.id,
                let updated = try await store.track(id: id),
@@ -552,11 +552,16 @@ struct TrackEditRequest: Identifiable {
         return resolved
     }
 
-    private func queryCounts(main: LibraryQuery, mini: LibraryQuery, in store: LibraryStore) async throws -> (main: Int, mini: Int) {
-        let mainCount = try await store.trackCount(query: main)
+    private func applySearchSummary(_ summary: (count: Int, singleAlbum: Bool)) {
+        count = summary.count
+        player.updateShuffleAvailability(for: query, singleAlbum: summary.singleAlbum)
+    }
+
+    private func queryCounts(main: LibraryQuery, mini: LibraryQuery, in store: LibraryStore) async throws -> (main: (count: Int, singleAlbum: Bool), mini: Int) {
+        let mainCount = try await store.searchSummary(query: main)
         try Task.checkCancellation()
         let miniCount: Int
-        if mini == main { miniCount = mainCount }
+        if mini == main { miniCount = mainCount.count }
         else { miniCount = try await store.trackCount(query: mini) }
         return (mainCount, miniCount)
     }
@@ -588,7 +593,7 @@ struct TrackEditRequest: Identifiable {
         selectionResetRevision += 1
         queryTask?.cancel()
         queryTask = Task { await refreshQuery() }
-        player.updateShuffleAvailability(for: query)
+        if !query.isAlbumSearch { player.updateShuffleAvailability(for: query) }
     }
 
     func revealCurrentTrack() {
@@ -699,7 +704,7 @@ struct TrackEditRequest: Identifiable {
             guard !Task.isCancelled, version == refreshVersion, requested == query,
                   requested.mostPlayedIDs == nil || settings == listeningSettings else { return }
             if query != resolved { query = resolved }
-            count = counts.main
+            applySearchSummary(counts.main)
             if requestedMini == miniPlayerQuery,
                requestedMini.mostPlayedIDs == nil || settings == listeningSettings {
                 if miniPlayerQuery != resolvedMini { miniPlayerQuery = resolvedMini }
@@ -722,12 +727,15 @@ struct TrackEditRequest: Identifiable {
         playTask = Task {
             do {
                 let tracks = try await store.queueTracks(query: source)
+                // Mini-player playback can precede the main view's count refresh.
+                let singleAlbum = source.isAlbumSearch ? try await store.searchSummary(query: source).singleAlbum : false
                 try Task.checkCancellation()
                 guard let index = tracks.firstIndex(where: { $0.id == track.id }) else { return }
                 if tracks[index].isAvailable {
                     hasPlaybackSource = true
                     miniPlayerSortBeforeAlbumSearch = previousSort
                     synchronizePlaybackView(source, previousSort: previousSort)
+                    player.updateShuffleAvailability(for: source, singleAlbum: singleAlbum)
                     miniPlayerCount = tracks.count
                 }
                 playTask = nil

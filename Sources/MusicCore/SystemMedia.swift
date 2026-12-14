@@ -1,3 +1,4 @@
+import AppKit
 import CoreServices
 import Foundation
 import MediaPlayer
@@ -20,7 +21,24 @@ final class SystemMediaSession: NSObject, SystemMediaPublishing {
     private var targets: [(MPRemoteCommand, Any)] = []
     private weak var controller: PlaybackController?
 
+    private let send: ([String: Any]?, MPNowPlayingPlaybackState) -> Void
+    private var info: [String: Any] = [:]
+    private var state: MPNowPlayingPlaybackState = .stopped
+    private var artworkPath: String?
+    private var artworkGeneration: UInt64 = 0
+    private var artworkTask: Task<Void, Never>?
+
+    init(send: @escaping ([String: Any]?, MPNowPlayingPlaybackState) -> Void = { info, state in
+        let center = MPNowPlayingInfoCenter.default()
+        center.nowPlayingInfo = info
+        center.playbackState = state
+    }) {
+        self.send = send
+        super.init()
+    }
+
     deinit {
+        artworkTask?.cancel()
         for (command, target) in targets { command.removeTarget(target) }
         NSAppleEventManager.shared().removeEventHandler(forEventClass: Self.interruptionSuite,
                                                        andEventID: Self.interruptionCommand)
@@ -72,7 +90,26 @@ final class SystemMediaSession: NSObject, SystemMediaPublishing {
 
     func publish(track: Track?, duration: Double, elapsed: Double, isPlaying: Bool) {
         guard let track else { return }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+        let cache = ArtworkCache.shared
+        if artworkPath != track.path || artworkGeneration != cache.generation {
+            artworkTask?.cancel()
+            artworkPath = track.path
+            artworkGeneration = cache.generation
+            info.removeValue(forKey: MPMediaItemPropertyArtwork)
+            let url = URL(fileURLWithPath: track.path)
+            artworkTask = Task { [weak self] in
+                guard let image = await cache.image(for: url, pixelSize: 512, priority: .playing),
+                      !Task.isCancelled, let self else { return }
+                self.info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+                // A seek or pause may have happened while the cover was loading.
+                if let controller = self.controller {
+                    self.info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = controller.elapsed
+                }
+                self.send(self.info, self.state)
+            }
+        }
+        let artwork = info[MPMediaItemPropertyArtwork]
+        info = [
             MPMediaItemPropertyTitle: track.title,
             MPMediaItemPropertyArtist: track.artist,
             MPMediaItemPropertyAlbumTitle: track.album,
@@ -82,11 +119,16 @@ final class SystemMediaSession: NSObject, SystemMediaPublishing {
             MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue
         ]
-        MPNowPlayingInfoCenter.default().playbackState = isPlaying ? .playing : .paused
+        info[MPMediaItemPropertyArtwork] = artwork
+        state = isPlaying ? .playing : .paused
+        send(info, state)
     }
 
     func clear() {
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-        MPNowPlayingInfoCenter.default().playbackState = .stopped
+        artworkTask?.cancel()
+        artworkTask = nil
+        artworkPath = nil
+        info.removeAll()
+        send(nil, .stopped)
     }
 }

@@ -198,6 +198,27 @@ final class PlaybackControllerAdapterTests: XCTestCase {
         XCTAssertTrue(player.canSelectShuffleMode(.tracks))
     }
 
+    func testSingleAlbumSearchIgnoresShuffleAndRestoresPreference() {
+        let defaults = MemoryDefaults()
+        let player = PlaybackController(defaults: defaults, reader: StubAudioDecoder(), output: FakeAudioOutput(), media: RecordingMediaSession())
+        defer { player.shutdown() }
+        let query = LibraryQuery(search: "Alpha", searchScope: .album, sort: .album)
+        for preference in [ShuffleMode.tracks, .albums] {
+            player.shuffleMode = preference
+            player.updateShuffleAvailability(for: query, singleAlbum: true)
+            XCTAssertFalse(player.canSelectShuffleMode(.tracks))
+            XCTAssertFalse(player.canSelectShuffleMode(.albums))
+            XCTAssertEqual(player.nextShuffleMode, .off)
+            player.shuffleMode = .albums
+            XCTAssertEqual(player.shuffleMode, .off)
+            XCTAssertEqual(defaults.string(forKey: "cadence.playback.shuffle"), preference.rawValue)
+            player.updateShuffleAvailability(for: query, singleAlbum: false)
+            XCTAssertEqual(player.shuffleMode, .albums)
+            player.updateShuffleAvailability(for: LibraryQuery())
+            XCTAssertEqual(player.shuffleMode, preference)
+        }
+    }
+
     func testAlbumSearchPreservesExistingNoShufflePreference() {
         let player = PlaybackController(defaults: MemoryDefaults(), reader: StubAudioDecoder(), output: FakeAudioOutput(), media: RecordingMediaSession())
         defer { player.shutdown() }

@@ -1,9 +1,51 @@
+import AppKit
 import AVFoundation
+import MediaPlayer
 import AudioToolbox
 import XCTest
 @testable import MusicCore
 
 final class PlaybackTests: XCTestCase {
+    @MainActor
+    func testNowPlayingPublishesEmbeddedArtworkWithLatestPlaybackState() async throws {
+        let source = try XCTUnwrap(Bundle.module.url(forResource: "tone", withExtension: "mp3", subdirectory: "Fixtures"))
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp3")
+        try FileManager.default.copyItem(at: source, to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let track = Track(id: "one", path: file.path, title: "One", artist: "Artist", album: "Album")
+        var edit = MetadataEdit(track: track)
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 256, pixelsHigh: 256,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0))
+        edit.artwork = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        try await MetadataEditor.write(url: file, edit: edit)
+
+        let loaded = expectation(description: "Published album cover")
+        var info: [String: Any]?
+        var state: MPNowPlayingPlaybackState = .stopped
+        let session = SystemMediaSession { update, playbackState in
+            if info?[MPMediaItemPropertyArtwork] == nil, update?[MPMediaItemPropertyArtwork] != nil {
+                loaded.fulfill()
+            }
+            info = update
+            state = playbackState
+        }
+        session.publish(track: track, duration: 60, elapsed: 0, isPlaying: true)
+        session.publish(track: track, duration: 60, elapsed: 15, isPlaying: false)
+        await fulfillment(of: [loaded], timeout: 5)
+        let cover = try XCTUnwrap(info?[MPMediaItemPropertyArtwork] as? MPMediaItemArtwork)
+        XCTAssertNotNil(cover.image(at: cover.bounds.size))
+        XCTAssertEqual(info?[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? Double, 15)
+        XCTAssertEqual(state, .paused)
+        session.publish(track: track, duration: 60, elapsed: 15, isPlaying: true)
+        XCTAssertTrue(info?[MPMediaItemPropertyArtwork] as? MPMediaItemArtwork === cover)
+        let next = Track(id: "two", path: source.path, title: "Two")
+        session.publish(track: next, duration: 30, elapsed: 0, isPlaying: true)
+        XCTAssertNil(info?[MPMediaItemPropertyArtwork])
+        session.clear()
+        XCTAssertNil(info)
+    }
+
     func testAlbumShufflePreservesDiscAndTrackOrderAndDoesNotGroupUnknownAlbums() {
         let tracks = [
             Track(id: "a2", path: "/a2", title: "Two", album: "A", albumArtist: "Artist", trackNumber: 2, discNumber: 1),
